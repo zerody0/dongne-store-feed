@@ -18,7 +18,7 @@ jobs:
         with: { python-version: "3.11" }
       - name: 서울시 API 접속 확인 (키 불필요)
         run: curl -fsS --max-time 30 --retry 3 "http://openapi.seoul.go.kr:8088/sample/json/LOCALDATA_072404_JN/1/1/" | grep -o '"CODE":"INFO-000"'
-      - run: pip install --only-binary :all: -r requirements.txt
+      - run: "pip install --only-binary=:all: -r requirements.txt"
       - name: 지난 파일 받기 (404 는 첫 실행, 그 밖의 오류는 중단)
         run: |
           code=$(curl -sS --retry 3 --max-time 60 -o got.json -w '%{http_code}' "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/feed.json")
