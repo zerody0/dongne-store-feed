@@ -1,2 +1,2 @@
-requests
-pyproj
+requests==2.33.1
+pyproj==3.7.2

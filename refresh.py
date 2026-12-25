@@ -184,6 +184,8 @@ def check(feed, body, prev, today):
         problems.append("허용하지 않은 항목")
     if not all(37.4 < s["y"] < 37.72 and 126.7 < s["x"] < 127.2 for s in shops):
         problems.append("서울 밖 좌표")
+    if any(len(v) > 200 or re.search(r"[\x00-\x1f<>]", v) for s in shops for v in s.values() if isinstance(v, str)):
+        problems.append("이상한 글자")
     if len({s["g"] for s in shops}) != 25:
         problems.append("빠진 구")
     if not dt.timedelta(0) <= today - day(feed["asOf"]) <= dt.timedelta(days=7):
@@ -211,7 +213,7 @@ if __name__ == "__main__":
         parts = download()
     feed = build(parse(parts))
     body = json.dumps(feed, ensure_ascii=False, separators=(",", ":")).encode()
-    prev = json.loads(args.prev.read_text(encoding="utf-8")) if args.prev and args.prev.exists() else None
+    prev = json.loads(args.prev.read_text(encoding="utf-8")) if args.prev else None
     if problems := check(feed, body, prev, dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).date()):
         raise SystemExit("내보내지 않음: " + ", ".join(problems))
     tmp = args.out.with_suffix(".tmp")

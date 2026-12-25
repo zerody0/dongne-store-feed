@@ -3,34 +3,52 @@ on:
   schedule:
     - cron: "17 20 * * *" # 매일 05:17 (한국 시간)
   workflow_dispatch:
-permissions:
-  contents: write
-  pages: write
-  id-token: write
+permissions: {}
 concurrency: refresh
 jobs:
-  refresh:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    environment: github-pages
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with: { persist-credentials: false }
       - uses: actions/setup-python@v5
-        with: { python-version: "3.11", cache: pip }
+        with: { python-version: "3.11" }
       - name: 서울시 API 접속 확인 (키 불필요)
         run: curl -fsS --max-time 30 --retry 3 "http://openapi.seoul.go.kr:8088/sample/json/LOCALDATA_072404_JN/1/1/" | grep -o '"CODE":"INFO-000"'
-      - run: pip install -r requirements.txt
+      - run: pip install --only-binary :all: -r requirements.txt
+      - name: 지난 파일 받기 (404 는 첫 실행, 그 밖의 오류는 중단)
+        run: |
+          code=$(curl -sS --retry 3 --max-time 60 -o got.json -w '%{http_code}' "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/feed.json")
+          echo "$code"
+          if [ "$code" = 200 ]; then mv got.json prev.json; elif [ "$code" != 404 ]; then exit 1; fi
       - run: |
-          mkdir -p site
-          curl -fsS "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/feed.json" -o prev.json || echo "지난 파일 없음"
-          python refresh.py site/feed.json --prev prev.json
+          mkdir site
+          python refresh.py site/feed.json $([ -f prev.json ] && echo --prev prev.json)
         env:
           SEOUL_API_KEY: ${{ secrets.SEOUL_API_KEY }}
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment: github-pages
+    steps:
       - uses: actions/deploy-pages@v4
-      # 60일 동안 변화가 없으면 GitHub 가 예약 실행을 끄므로 갱신 기록을 남긴다
+  # 60일 동안 변화가 없으면 GitHub 가 예약 실행을 끄므로 갱신 기록을 남긴다
+  history:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
       - run: |
-          python -c "import json; f=json.load(open('site/feed.json')); print(f['asOf'], len(f['shops']))" >> history.txt
+          date -u +%FT%TZ >> history.txt
           git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
           git add history.txt && git commit -m "refresh" && git push
