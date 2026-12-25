@@ -1,0 +1,36 @@
+name: refresh
+on:
+  schedule:
+    - cron: "17 20 * * *" # 매일 05:17 (한국 시간)
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency: refresh
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - name: 서울시 API 접속 확인 (키 불필요)
+        run: curl -fsS --max-time 30 --retry 3 "http://openapi.seoul.go.kr:8088/sample/json/LOCALDATA_072404_JN/1/1/" | grep -o '"CODE":"INFO-000"'
+      - run: pip install -r requirements.txt
+      - run: |
+          mkdir -p site
+          curl -fsS "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/feed.json" -o prev.json || echo "지난 파일 없음"
+          python refresh.py site/feed.json --prev prev.json
+        env:
+          SEOUL_API_KEY: ${{ secrets.SEOUL_API_KEY }}
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - uses: actions/deploy-pages@v4
+      # 60일 동안 변화가 없으면 GitHub 가 예약 실행을 끄므로 갱신 기록을 남긴다
+      - run: |
+          python -c "import json; f=json.load(open('site/feed.json')); print(f['asOf'], len(f['shops']))" >> history.txt
+          git config user.name github-actions && git config user.email github-actions@users.noreply.github.com
+          git add history.txt && git commit -m "refresh" && git push
